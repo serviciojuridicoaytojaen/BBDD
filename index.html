@@ -2821,15 +2821,23 @@ async function _sjSaveSheet(sheet, ops, report) {
     if (ops.addDone) ops.addDone();
   }
   // 6. Comprobar que lo escrito consta en la hoja.
+  // Excel Online puede tardar unos segundos en devolver lo recién escrito:
+  // se relee hasta cinco veces, con esperas crecientes, antes de dar algo por no comprobado.
   if (expected.length) {
-    const after = await _sjReadSheet(sheet);
-    const taken = new Set();
-    for (const e of expected) {
-      const hit = after.rows.find(function (r) {
-        return !taken.has(r.row) && e.exp.every(function (v, j) { return _sjSame(v, r.raw[j], tcols.indexOf(j) >= 0); });
+    let missing = expected;
+    for (let intento = 0; intento < 5 && missing.length; intento++) {
+      if (intento) await new Promise(function (res) { setTimeout(res, 1500 * intento); });
+      const after = await _sjReadSheet(sheet);
+      const taken = new Set();
+      missing = expected.filter(function (e) {
+        const hit = after.rows.find(function (r) {
+          return !taken.has(r.row) && e.exp.every(function (v, j) { return _sjSame(v, r.raw[j], tcols.indexOf(j) >= 0); });
+        });
+        if (hit) { taken.add(hit.row); return false; }
+        return true;
       });
-      if (hit) taken.add(hit.row); else report.unverified.push(sheet + ' · ' + e.label);
     }
+    missing.forEach(function (e) { report.unverified.push(sheet + ' · ' + e.label); });
   }
 }
 // Reescritura completa de una hoja, solo si nadie la ha modificado desde la última sincronización.
