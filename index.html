@@ -1870,16 +1870,35 @@ async function _refreshTokenSilently() {
 }
 
 // Graph API helpers — with automatic single-retry on 401 (token expired).
+// Reintento ante la limitación de peticiones de Microsoft (429) y, en lecturas y
+// escrituras idempotentes, ante servicio no disponible (503/504). Respeta la
+// cabecera Retry-After y, si no la hay, espera 2, 4, 8, 16 y 30 segundos.
+// Las inserciones y borrados de filas (POST) solo se reintentan ante 429, porque
+// Microsoft garantiza que una petición rechazada por 429 no se ha ejecutado.
+async function _sjFetchRetry(url, opts, idempotent) {
+  const esperas = [2, 4, 8, 16, 30];
+  for (let intento = 0; ; intento++) {
+    const resp = await fetch(url, opts);
+    const reintentable = resp.status === 429 || (idempotent && (resp.status === 503 || resp.status === 504));
+    if (!reintentable || intento >= esperas.length) return resp;
+    let seg = parseInt(resp.headers && resp.headers.get ? resp.headers.get('Retry-After') : '', 10);
+    if (!(seg > 0)) seg = esperas[intento];
+    seg = Math.min(seg, 60);
+    console.warn(`[SJ Sync] Graph ${resp.status}: reintento ${intento + 1} en ${seg} s`);
+    await new Promise(function (r) { setTimeout(r, seg * 1000); });
+  }
+}
+
 async function graphGet(url) {
   const hdrs = { 'Authorization': 'Bearer ' + graphToken };
   if (_wbSessionId) hdrs['workbook-session-id'] = _wbSessionId;
-  let resp = await fetch('https://graph.microsoft.com/v1.0' + url, { headers: hdrs });
+  let resp = await _sjFetchRetry('https://graph.microsoft.com/v1.0' + url, { headers: hdrs }, true);
   if (resp.status === 401) {
     // Token caducado: intentar renovación silenciosa y reintentar una sola vez.
     const renewed = await _refreshTokenSilently();
     if (renewed) {
       hdrs['Authorization'] = 'Bearer ' + graphToken;
-      resp = await fetch('https://graph.microsoft.com/v1.0' + url, { headers: hdrs });
+      resp = await _sjFetchRetry('https://graph.microsoft.com/v1.0' + url, { headers: hdrs }, true);
     }
   }
   if (!resp.ok) {
@@ -1922,16 +1941,16 @@ async function graphPatch(url, body) {
     'Content-Type': 'application/json'
   };
   if (_wbSessionId) hdrs['workbook-session-id'] = _wbSessionId;
-  let resp = await fetch('https://graph.microsoft.com/v1.0' + url, {
+  let resp = await _sjFetchRetry('https://graph.microsoft.com/v1.0' + url, {
     method: 'PATCH', headers: hdrs, body: JSON.stringify(body)
-  });
+  }, true);
   if (resp.status === 401) {
     const renewed = await _refreshTokenSilently();
     if (renewed) {
       hdrs['Authorization'] = 'Bearer ' + graphToken;
-      resp = await fetch('https://graph.microsoft.com/v1.0' + url, {
+      resp = await _sjFetchRetry('https://graph.microsoft.com/v1.0' + url, {
         method: 'PATCH', headers: hdrs, body: JSON.stringify(body)
-      });
+      }, true);
     }
   }
   if (!resp.ok) {
@@ -3053,16 +3072,16 @@ async function saveToSharePoint() {
 async function graphPost(url, body) {
   const hdrs = { 'Authorization': 'Bearer ' + graphToken, 'Content-Type': 'application/json' };
   if (_wbSessionId) hdrs['workbook-session-id'] = _wbSessionId;
-  let resp = await fetch('https://graph.microsoft.com/v1.0' + url, {
+  let resp = await _sjFetchRetry('https://graph.microsoft.com/v1.0' + url, {
     method: 'POST', headers: hdrs, body: JSON.stringify(body)
-  });
+  }, false);
   if (resp.status === 401) {
     const renewed = await _refreshTokenSilently();
     if (renewed) {
       hdrs['Authorization'] = 'Bearer ' + graphToken;
-      resp = await fetch('https://graph.microsoft.com/v1.0' + url, {
+      resp = await _sjFetchRetry('https://graph.microsoft.com/v1.0' + url, {
         method: 'POST', headers: hdrs, body: JSON.stringify(body)
-      });
+      }, false);
     }
   }
   if (!resp.ok) {
