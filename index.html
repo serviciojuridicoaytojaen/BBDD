@@ -1609,7 +1609,7 @@ else if(t.nig){html+=`<div class="cd"><div class="cb"><div class="ds"><h4>Proced
 // Dirty-sheet tracking: only rewrite sheets that actually changed
 const _dirty = { PROCEDIMIENTOS:false, EVENTOS:false, TERCEROS:false, COMUNICACIONES:false, PAGOS:false, EXTERNALIZADOS:false, EXTERNALIZADOS_NOTIF:false };
 function _markDirty(sheet){_dirty[sheet]=true;}
-function _clearDirty(){Object.keys(_dirty).forEach(k=>_dirty[k]=false);_dirtyProcRows.clear();_procStructChanged=false;_dirtyTercRows.clear();_tercAppend=[];_tercDeleted=false;_dirtyEvProcs.clear();_evAppend=[];_evDeleted=false;}
+function _clearDirty(){Object.keys(_dirty).forEach(k=>_dirty[k]=false);_dirtyProcRows.clear();_procStructChanged=false;_dirtyTercRows.clear();_tercAppend=[];_tercDeleted=false;_dirtyEvProcs.clear();_evAppend=[];_evDeleted=false;_procNew=[];_procDel=[];_evDel=[];_tercDel=[];}
 
 const _dirtyProcRows = new Set();
 let _procStructChanged = false;
@@ -1622,15 +1622,15 @@ let _evDeleted = false;
 let _evDataRowCount = 0; // altura efectiva (nº de filas de datos) de la hoja EVENTOS en la última sincronización
 
 // Editable proc field updater
-function updP(idx,field,val){DB.p[idx][field]=val;_dirtyProcRows.add(idx);_markDirty('PROCEDIMIENTOS');}
+function updP(idx,field,val){DB.p[idx][field]=val;_dirtyProcRows.add(DB.p[idx]);_markDirty('PROCEDIMIENTOS');}
 // Evento (instancia) updater
-function updEv(pidx,eidx,field,val){if(DB.p[pidx].eventos&&DB.p[pidx].eventos[eidx]){const idx=typeof field==='number'?field:parseInt(field,10);DB.p[pidx].eventos[eidx][idx]=val;}_dirtyEvProcs.add(pidx);_markDirty('EVENTOS');}
+function updEv(pidx,eidx,field,val){if(DB.p[pidx].eventos&&DB.p[pidx].eventos[eidx]){const idx=typeof field==='number'?field:parseInt(field,10);DB.p[pidx].eventos[eidx][idx]=val;}_dirtyEvProcs.add(DB.p[pidx]);_markDirty('EVENTOS');}
 function addEvento(pidx){if(!DB.p[pidx].eventos)DB.p[pidx].eventos=[];const ev=['','','','','','','','','','','',''];DB.p[pidx].eventos.push(ev);_evAppend.push({nig:DB.p[pidx].nig,ev:ev});_markDirty('EVENTOS');R();}
-function delEvento(pidx,eidx){if(DB.p[pidx].eventos){DB.p[pidx].eventos.splice(eidx,1);_evDeleted=true;_markDirty('EVENTOS');R();}}
+function delEvento(pidx,eidx){if(DB.p[pidx].eventos){const ev=DB.p[pidx].eventos[eidx];DB.p[pidx].eventos.splice(eidx,1);const ai=_evAppend.findIndex(a=>a.ev===ev);if(ai>=0)_evAppend.splice(ai,1);else if(ev&&ev._raw)_evDel.push({ev:ev});_markDirty('EVENTOS');R();}}
 // Terceros updaters
-function updT(tidx,field,val){DB.t[tidx][field]=val;_dirtyTercRows.add(tidx);_markDirty('TERCEROS');}
+function updT(tidx,field,val){DB.t[tidx][field]=val;_dirtyTercRows.add(DB.t[tidx]);_markDirty('TERCEROS');}
 function addTerc(nig){const t={id:'',condicion:'',ap1:'',ap2:'',nombre:'',razon:'',dni:'',repLegal:'',abogado:'',procurador:'',nig:nig};DB.t.push(t);_tercAppend.push(t);_markDirty('TERCEROS');R();}
-function delTerc(tidx){if(confirm('¿Eliminar este tercero?')){DB.t.splice(tidx,1);_tercDeleted=true;_markDirty('TERCEROS');R();}}
+function delTerc(tidx){if(confirm('¿Eliminar este tercero?')){const t=DB.t[tidx];DB.t.splice(tidx,1);const ai=_tercAppend.indexOf(t);if(ai>=0)_tercAppend.splice(ai,1);else if(t&&t._raw)_tercDel.push(t);_markDirty('TERCEROS');R();}}
 
 function deleteProc(pidx){
   const p = DB.p[pidx];
@@ -1664,8 +1664,16 @@ function deleteProc(pidx){
   }
   // Remove the procedure itself
   DB.p.splice(pidx, 1);
-  _procStructChanged = true; _markDirty('PROCEDIMIENTOS');
-  _evDeleted = true; _markDirty('EVENTOS');
+  const _ni = _procNew.indexOf(p);
+  if (_ni >= 0) {
+    _procNew.splice(_ni, 1);
+    _evAppend = _evAppend.filter(a => !(p.eventos || []).includes(a.ev));
+  } else if (p._raw) {
+    _procDel.push(p);
+    (p.eventos || []).forEach(ev => { if (Array.isArray(ev) && ev._raw) _evDel.push({ ev: ev }); });
+  }
+  _markDirty('PROCEDIMIENTOS');
+  _markDirty('EVENTOS');
   // Return to list
   det = null;
   R();
@@ -1717,7 +1725,7 @@ function recalcEjec(pidx){
 // NUEVO
 function rAbout(){const yr=new Date().getFullYear();return`<div class="bn"><h2>Acerca de este software</h2></div><div class="cd"><div class="cb" style="text-align:center;padding:40px 30px"><div style="margin-bottom:24px"><div style="font-family:'Cormorant Garamond',serif;font-size:26px;font-weight:700;color:var(--ny);line-height:1.3">Base de Datos del Servicio Jurídico</div><div style="font-size:13px;color:var(--tl);margin-top:4px">Excmo. Ayuntamiento de Jaén</div></div><div style="width:60px;height:1px;background:var(--go);margin:24px auto"></div><div style="max-width:600px;margin:0 auto;text-align:left"><div style="font-size:13.5px;line-height:1.8;color:var(--tx)"><p style="margin:0 0 16px">Esta aplicación informática, incluyendo su código fuente, diseño, estructura, lógica de funcionamiento y todos los elementos que la componen, ha sido íntegramente concebida, diseñada y programada por <strong style="color:var(--ny)">D. Luis Hernández Giménez</strong>, Letrado Consistorial del Excmo. Ayuntamiento de Jaén.</p><p style="margin:0 0 16px">Todos los derechos de propiedad intelectual sobre este software son de su <strong>exclusiva titularidad</strong>, quedando protegidos por la legislación española e internacional en materia de propiedad intelectual, y en particular por el Real Decreto Legislativo 1/1996, de 12 de abril, por el que se aprueba el Texto Refundido de la Ley de Propiedad Intelectual.</p><p style="margin:0 0 16px">Queda <strong>terminantemente prohibida</strong> la reproducción, distribución, comunicación pública, transformación, descompilación, ingeniería inversa o cualquier otra forma de explotación, total o parcial, de este software sin la autorización expresa y por escrito de su autor.</p><p style="margin:0">El uso no autorizado de esta aplicación constituye una infracción de los derechos de propiedad intelectual y podrá dar lugar al ejercicio de las acciones civiles y penales que correspondan conforme a la legislación vigente.</p></div></div><div style="width:60px;height:1px;background:var(--go);margin:28px auto"></div><div style="font-size:11.5px;color:var(--tl);line-height:1.6">© ${yr} Luis Hernández Giménez. Todos los derechos reservados.</div></div></div>`;}
 function rNuevo(){return`<div class="bn"><h2>Nuevo Procedimiento</h2></div><div class="cd"><div class="cb"><div class="ds"><h4>Identificación</h4><div class="fgr c3"><div class="fg"><label>NIG</label><input id="nf_nig" type="text" placeholder="2305042120240xxxx"></div><div class="fg"><label>Ref. MyTao</label><input id="nf_r" type="text"></div><div class="fg"><label>Descripción</label><textarea id="nf_d" rows="2" placeholder="Descripción del procedimiento"></textarea></div></div></div><div class="ds"><h4>Estado del procedimiento</h4><div class="fgr c3"><div class="fg"><label>Instancia actual</label><select id="nf_e"><option value="En Primera Intancia">En Primera Instancia</option><option>En Apelación</option><option>En Casación</option><option>En Ejecución</option><option>Finalizado</option></select></div><div class="fg"><label>Letrado asignado</label><select id="nf_l"><option value="">—</option>${uv(DB.p,'letrado').map(n=>`<option>${H(n)}</option>`).join('')}</select></div><div class="fg"><label>Cuantía del procedimiento (€)</label><input id="nf_cu" type="number" step="0.01"><div class="ck"><input type="checkbox" id="nf_ci" onchange="document.getElementById('nf_cu').disabled=this.checked"><label for="nf_ci" style="font-size:12px;text-transform:none;letter-spacing:0;cursor:pointer">Cuantía indeterminada</label></div></div></div></div><div class="ds"><h4>Accesos y marcadores</h4><div class="fgr c3"><div class="fg"><label>Acceso directo al procedimiento</label><input id="nf_acc" type="text" placeholder="URL o referencia"></div><div class="fg"><label>Acceso directo a la ejecución</label><input id="nf_accE" type="text" placeholder="URL o referencia"></div><div class="tog-grp"><label>Marcadores</label><div class="tog" onclick="const i=this.querySelector('input');i.checked=!i.checked;this.classList.toggle('on',i.checked)"><input type="checkbox" id="nf_recExt" style="display:none"><span class="dot"></span>Recuperado de externalización</div><div class="tog" onclick="const i=this.querySelector('input');i.checked=!i.checked;this.classList.toggle('on',i.checked)"><input type="checkbox" id="nf_personSJM" style="display:none"><span class="dot"></span>Personados (Servicio Jurídico Municipal)</div></div></div></div><div class="dg"><div class="ds"><h4>Administración Actuante</h4><div class="fg"><label>Administración actuante</label><select id="nf_a" onchange="admChangeN(this)">${admOptions('Ayuntamiento')}</select></div><div class="fg"><label>En calidad de</label><select id="nf_c"><option>DEMANDADOS</option><option>DEMANDANTES</option><option>ACREEDOR</option></select></div><div class="fg"><label>Negociado de origen</label><select id="nf_n"><option value="">—</option><option>Responsabilidad Patrimonial</option><option>Personal</option><option>Gestión Tributaria</option><option>Recaudación</option><option>Intervención/Tesorería</option><option>Policía Local</option><option>GMU</option><option>Patronato Mpal. de Cultura</option><option>Universidad Popular Mpal.</option><option>Patronato de Deportes</option><option>Patronato Mpal. de Asuntos Sociales</option><option>IMEFE</option><option>CEE</option><option>Contratación</option><option>Servicio Jurídico</option><option>Alcaldía</option><option>Mercados</option><option>Patrimonio</option><option>Sanidad</option><option>Somuvisa</option><option>Informática</option></select></div><div class="fg"><label>Notas</label><textarea id="nf_no" rows="2"></textarea></div></div><div class="ds"><h4>Inicio / Fin del Expediente</h4><div class="fgr"><div class="fg"><label>Fecha de inicio</label><input id="nf_fi" type="date"></div><div class="fg"><label>Fecha de cierre</label><input id="nf_fc" type="date"></div></div><div class="fg"><label>&nbsp;</label><div class="ck"><input type="checkbox" id="nf_fin"><label for="nf_fin" style="font-size:12px;text-transform:none;letter-spacing:0;cursor:pointer">Finalizado en todas sus instancias</label></div></div><div class="fg"><label>Resultado</label><select id="nf_re"><option value="">Pendiente</option><option>GANADO</option><option>PERDIDO</option><option>ESTIM. PARCIAL</option><option>DESISTIDO</option><option>ACUERDO</option><option>SATISF. EXTRAPROCESAL</option><option>ARCHIVADO</option></select></div><div class="ds" style="margin-top:8px"><h4>Perjuicio / Beneficio Resultante</h4><div class="fgr c3"><div class="fg"><label>Principal (€)</label><input id="nf_pP" type="number" step="0.01"></div><div class="fg"><label>Intereses (€)</label><input id="nf_pI" type="number" step="0.01"></div><div class="fg"><label>Costas (€)</label><input id="nf_pC" type="number" step="0.01"></div></div></div></div></div></div></div></div><div class="cd"><div class="chh"><h3>Clase de Procedimiento (1ª Instancia)</h3></div><div class="cb"><div class="fgr c3"><div class="fg"><label>Clase de Procedimiento</label><select id="nf_ev_clase"><option value="">—</option><option>ABREVIADO</option><option>ORDINARIO</option><option>MONITORIO</option><option>P.O. LABORAL</option><option>VERBAL</option><option>APELACIÓN</option><option>CASACIÓN</option><option>EJECUCIÓN</option><option>PIEZA SEPARADA</option><option>CONCURSO</option><option>D.P.</option><option>Despido</option><option>Conflicto Colectivo</option><option>Modifi. Sust. Cond. Trab.</option></select></div><div class="fg"><label>Número Proc.</label><input id="nf_ev_num" type="text"></div><div class="fg"><label>Año</label><input id="nf_ev_anio" type="text" placeholder="2026"></div></div><div class="fgr c3"><div class="fg"><label>Neg.</label><input id="nf_ev_neg" type="text" placeholder="T4, C1..."></div><div class="fg"><label>Organismo</label><select id="nf_ev_org" onchange="if(this.value==='__custom__'){var ci=prompt('Introduzca el órgano judicial:');if(ci){var opt=document.createElement('option');opt.value=ci;opt.text=ci;opt.selected=true;this.insertBefore(opt,this.lastElementChild);}else{this.value='';}}"><option value="">—</option><option>T.I. Sección Contencioso-Adva.</option><option>T.I. Sección Social</option><option>T.I. Sección Civil</option><option>T.I. Sección Mercantil</option><option>T.I. Sección Penal</option><option>TSJA CONTENCIOSO</option><option>TSJA SOCIAL</option><option>TS CONTENCIOSO</option><option>TS SOCIAL</option><option value="__custom__">✏ Otro…</option></select></div><div class="fg"><label>Plaza/nº/Secc</label><input id="nf_ev_secc" type="text" placeholder="nº o sección"></div></div><div class="fgr c3"><div class="fg"><label>Localidad</label><input id="nf_ev_loc" type="text" value="Jaén"></div><div class="fg"><label>Fecha Sentencia</label><input id="nf_ev_fSent" type="date"></div><div class="fg"><label>&nbsp;</label><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div class="ck"><input type="checkbox" id="nf_ev_firme"><label for="nf_ev_firme" style="font-size:12px;text-transform:none;letter-spacing:0;cursor:pointer">Firme</label></div><button type="button" onclick="_createFolderFromNewForm()" style="background:#c0392b;color:#fff;border:none;border-radius:4px;padding:4px 10px;font-size:10.5px;cursor:pointer;font-family:inherit;white-space:nowrap">+ Crear carpeta en OneDrive</button></div></div></div></div></div><div class="cd"><div class="chh"><h3>Terceros Vinculados</h3><button class="bt bt-n" style="font-size:11px;padding:3px 10px" onclick="_ntShowNewForm()">+ Crear tercero nuevo</button></div><div class="cb"><div style="margin-bottom:12px"><label style="display:block;font-size:9.5px;font-weight:600;text-transform:uppercase;letter-spacing:.4px;color:var(--tl);margin-bottom:2px">Buscar tercero existente</label><div style="position:relative"><input id="nf_tsearch_q" type="text" placeholder="Nombre, razón social, DNI/CIF, abogado, procurador…" style="width:100%;padding:8px 12px;border:1px solid var(--bd);border-radius:6px;font-size:12.5px;font-family:'Source Sans 3',sans-serif;background:var(--cr);color:var(--tx)" oninput="_ntSearchAndRender()" onfocus="_ntSearchAndRender()"><div id="nf_tsearch_results" style="position:fixed;z-index:9999;background:var(--wh);border:1px solid var(--go);border-radius:0 0 8px 8px;box-shadow:0 6px 20px rgba(0,0,0,.12);max-height:280px;overflow-y:auto;display:none"></div></div></div><div id="nf_tercs_list"><div style="padding:12px;color:var(--tm);font-size:11.5px;text-align:center">Utilice el buscador superior para añadir terceros</div></div></div></div><div class="fa"><button class="bt bt-o" onclick="if(_extPrefill&&_extPrefill.sourceTab==='ext'){const w=_extPrefill;_extPrefill=null;extSubTab=w.sourceSubTab||'exp';go('ext');}else{go('proc');}">Cancelar</button><button class="bt bt-n" onclick="saveN()">Guardar</button></div>`;}
-function saveN(){const g=id=>document.getElementById(id);const d=g('nf_d').value.trim();if(!d){alert('Descripción obligatoria.');g('nf_d').focus();return;}const evOrg=g('nf_ev_org').value==='__custom__'?'':g('nf_ev_org').value;const evSecc=g('nf_ev_secc').value;const evLoc=g('nf_ev_loc').value;const evClase=g('nf_ev_clase').value;const evNum=g('nf_ev_num').value;const evAnio=g('nf_ev_anio').value;const evFSent=g('nf_ev_fSent').value;const evFirme=g('nf_ev_firme').checked?'1':'';const ev0=[evOrg,evSecc,evLoc,evNum,evAnio,evClase,'',evFSent,evFirme,'','',''];const hasEv=evOrg||evNum||evClase;const nigVal=g('nf_nig').value.trim();const newProc={admin:g('nf_a').value,calidad:g('nf_c').value,estado:g('nf_e').value,desc:d,negociado:g('nf_n').value,letrado:g('nf_l').value,resultado:g('nf_re').value,cuantia:g('nf_cu').value||'',inicio:g('nf_fi').value||'',cierre:g('nf_fc').value||'',notas:g('nf_no').value,finalizado:g('nf_fin').checked?'1':'',ref:g('nf_r').value,cuantiaIndet:g('nf_ci').checked?'1':'',acceso:g('nf_acc').value,accesoEjec:g('nf_accE').value,perjP:g('nf_pP').value||'',perjI:g('nf_pI').value||'',perjC:g('nf_pC').value||'',recExt:g('nf_recExt').checked?'1':'',personSJM:g('nf_personSJM').checked?'1':'',nig:nigVal,eventos:hasEv?[ev0]:[]};DB.p.unshift(newProc);_procStructChanged=true;_markDirty('PROCEDIMIENTOS');if(hasEv){_evAppend.push({nig:nigVal,ev:ev0});_markDirty('EVENTOS');}if(_newTercs.length>0&&nigVal){_newTercs.forEach(function(t){DB.t.push({id:'',condicion:t.condicion||'',ap1:t.ap1||'',ap2:t.ap2||'',nombre:t.nombre||'',razon:t.razon||'',dni:t.dni||'',repLegal:t.repLegal||'',abogado:t.abogado||'',procurador:t.procurador||'',nig:nigVal});_tercAppend.push(DB.t[DB.t.length-1]);});_markDirty('TERCEROS');}_newTercs=[];
+function saveN(){const g=id=>document.getElementById(id);const d=g('nf_d').value.trim();if(!d){alert('Descripción obligatoria.');g('nf_d').focus();return;}const evOrg=g('nf_ev_org').value==='__custom__'?'':g('nf_ev_org').value;const evSecc=g('nf_ev_secc').value;const evLoc=g('nf_ev_loc').value;const evClase=g('nf_ev_clase').value;const evNum=g('nf_ev_num').value;const evAnio=g('nf_ev_anio').value;const evFSent=g('nf_ev_fSent').value;const evFirme=g('nf_ev_firme').checked?'1':'';const ev0=[evOrg,evSecc,evLoc,evNum,evAnio,evClase,'',evFSent,evFirme,'','',''];const hasEv=evOrg||evNum||evClase;const nigVal=g('nf_nig').value.trim();const newProc={admin:g('nf_a').value,calidad:g('nf_c').value,estado:g('nf_e').value,desc:d,negociado:g('nf_n').value,letrado:g('nf_l').value,resultado:g('nf_re').value,cuantia:g('nf_cu').value||'',inicio:g('nf_fi').value||'',cierre:g('nf_fc').value||'',notas:g('nf_no').value,finalizado:g('nf_fin').checked?'1':'',ref:g('nf_r').value,cuantiaIndet:g('nf_ci').checked?'1':'',acceso:g('nf_acc').value,accesoEjec:g('nf_accE').value,perjP:g('nf_pP').value||'',perjI:g('nf_pI').value||'',perjC:g('nf_pC').value||'',recExt:g('nf_recExt').checked?'1':'',personSJM:g('nf_personSJM').checked?'1':'',nig:nigVal,eventos:hasEv?[ev0]:[]};DB.p.unshift(newProc);_procNew.push(newProc);_markDirty('PROCEDIMIENTOS');if(hasEv){_evAppend.push({nig:nigVal,ev:ev0});_markDirty('EVENTOS');}if(_newTercs.length>0&&nigVal){_newTercs.forEach(function(t){DB.t.push({id:'',condicion:t.condicion||'',ap1:t.ap1||'',ap2:t.ap2||'',nombre:t.nombre||'',razon:t.razon||'',dni:t.dni||'',repLegal:t.repLegal||'',abogado:t.abogado||'',procurador:t.procurador||'',nig:nigVal});_tercAppend.push(DB.t[DB.t.length-1]);});_markDirty('TERCEROS');}_newTercs=[];
 // Auto-create folder in OneDrive for the new procedure
 createFolderForNewProc(newProc).then(()=>{console.log('[SJ Folders] Folder creation completed for new proc.');}).catch(e=>{console.warn('[SJ Folders] Auto-create folder failed:',e.message);});
 if(syncStatus==='online'){if(confirm('Procedimiento registrado.\n\n¿Desea guardar los cambios en SharePoint?'))saveToSharePoint();}else{alert('Registrado (datos en sesión).\nConecte a SharePoint para guardar permanentemente.');}
@@ -2361,7 +2369,19 @@ async function syncFromSharePoint() {
     }
   }
   console.log('[SJ Sync] _workbookUrl:', window._workbookUrl);
+  if (Object.values(_dirty).some(v => v)) {
+    if (!confirm('Hay cambios sin guardar en esta sesión.\n\nSi actualiza ahora se descartarán. ¿Desea descartarlos y actualizar?')) return;
+  }
+  // Registro abierto en pantalla, para volver a situarlo tras la actualización.
+  let _detKey = null;
+  try {
+    if (det && det.type === 'proc') {
+      const _dp = det.from === 'conc' ? DB.p[det.idx] : sortProc(fP())[det.idx];
+      if (_dp) _detKey = { raw: _dp._raw, nig: _dp.nig, desc: _dp.desc };
+    }
+  } catch (_) {}
   updateSyncUI('syncing');
+  _lastSyncSuccessful = false;
   try {
     const path = encodeURIComponent(GRAPH_CONFIG.excelPath);
     // Read each sheet
@@ -2369,20 +2389,22 @@ async function syncFromSharePoint() {
     const optionalSheets = ['EXTERNALIZADOS','EXTERNALIZADOS_NOTIF'];
     for (const sheet of sheets) {
       const data = await graphGet(`${window._workbookUrl}/worksheets('${encodeURIComponent(sheet)}')/usedRange`);
+      if (sheet === 'COMUNICACIONES' || sheet === 'PAGOS') _sjSnap[sheet] = _sjSnapOf(data.values);
       if (data.values && data.values.length > 1) {
         const headers = data.values[0];
         const rows = data.values.slice(1);
-        applySheetData(sheet, headers, rows);
+        applySheetData(sheet, headers, rows, _sjFirstRow(data.address));
       }
     }
     // Optional sheets — silently skip if not yet created
     for (const sheet of optionalSheets) {
       try {
         const data = await graphGet(`${window._workbookUrl}/worksheets('${encodeURIComponent(sheet)}')/usedRange`);
+        _sjSnap[sheet] = _sjSnapOf(data.values);
         if (data.values && data.values.length > 1) {
           const headers = data.values[0];
           const rows = data.values.slice(1);
-          applySheetData(sheet, headers, rows);
+          applySheetData(sheet, headers, rows, _sjFirstRow(data.address));
         }
       } catch(e) {
         console.log('[SJ Sync] Hoja opcional ' + sheet + ' no encontrada — se omite. (Esto es normal si aún no se ha creado.)');
@@ -2401,6 +2423,18 @@ async function syncFromSharePoint() {
       xn: (DB.xn && DB.xn.length) || 0
     };
     console.log('[SJ Sync] Sincronización completa. Conteos:', _lastSyncCounts);
+    _clearDirty();
+    // Volver a situar el registro abierto (por su contenido, no por su posición).
+    if (_detKey && det && det.type === 'proc') {
+      let np = _detKey.raw ? DB.p.find(p => _sjEq(p._raw, _detKey.raw)) : null;
+      if (!np && _detKey.nig) {
+        const c1 = DB.p.filter(p => p.nig === _detKey.nig && p.desc === _detKey.desc);
+        const c2 = DB.p.filter(p => p.nig === _detKey.nig);
+        np = c1.length === 1 ? c1[0] : (c2.length === 1 ? c2[0] : null);
+      }
+      const ni = np ? (det.from === 'conc' ? DB.p.indexOf(np) : sortProc(fP()).indexOf(np)) : -1;
+      if (ni >= 0) det.idx = ni; else { det = null; try { rN(); } catch (_) {} }
+    }
     updateSyncUI('online');
     R(); // Re-render with fresh data
   } catch (e) {
@@ -2418,10 +2452,11 @@ async function syncFromSharePoint() {
   }
 }
 
-function applySheetData(sheet, headers, rows) {
-  const pK=['nig','admin','calidad','estado','desc','negociado','letrado','resultado','cuantia','inicio','cierre','notas','finalizado','ref','cuantiaIndet','acceso','accesoEjec','perjP','perjI','perjC','recExt','personSJM'];
-  const eK=['nig','organo','seccion','localidad','numProc','anio','clase','sent','fSent','firme','fFirm','costF','costC'];
-  const tK=['nig','id','condicion','ap1','ap2','nombre','razon','dni','repLegal','abogado','procurador'];
+function applySheetData(sheet, headers, rows, firstRow) {
+  if (!firstRow) firstRow = 1;
+  const pK=_SJ_KEYS.PROCEDIMIENTOS;
+  const eK=_SJ_KEYS.EVENTOS;
+  const tK=_SJ_KEYS.TERCEROS;
   const rK=['organo','numJuz','ciudad','tipo','numProced','anio','negociado','asunto','demandante','demandado','letrado','resultado','notas','ref'];
   const cK_=['nig','fecha','concepto','subconcepto','importe','importeRec','fechaInforme'];
   const gK_=['nig','fecha','concepto','subconcepto','ejercicio','importe'];
@@ -2431,23 +2466,8 @@ function applySheetData(sheet, headers, rows) {
   function toObj(keys, row) {
     const o = {};
     keys.forEach((k, i) => {
-      if (i < row.length && row[i] != null) {
-        let v = row[i];
-        // Protect NIG and other ID fields from numeric precision loss
-        if (k === 'nig' || k === 'id' || k === 'dni') {
-          if (typeof v === 'number') {
-            // Number has lost precision if > 2^53; flag it but convert as-is
-            v = v.toFixed(0);
-          } else {
-            v = String(v).trim();
-          }
-        } else {
-          v = String(v);
-        }
-        o[k] = v;
-      } else {
-        o[k] = '';
-      }
+      // Misma normalización que se usa al guardar para localizar el registro (_sjNormCell).
+      o[k] = (i < row.length) ? _sjNormCell(k, row[i]) : '';
     });
     return o;
   }
@@ -2456,10 +2476,13 @@ function applySheetData(sheet, headers, rows) {
     // Save existing eventos before rebuilding
     const savedEv = {};
     DB.p.forEach(p => { if (p.nig && p.eventos && p.eventos.length) savedEv[p.nig] = p.eventos; });
-    const newProcs = rows.filter(r => r.some(v => v)).map(r => {
+    const newProcs = [];
+    rows.forEach((r, i) => {
+      if (!r.some(v => v)) return;
       const p = toObj(pK, r);
+      _sjHide(p, { _row: firstRow + 1 + i, _raw: pK.map(k => p[k]) });
       p.eventos = (p.nig && savedEv[p.nig]) ? savedEv[p.nig] : [];
-      return p;
+      newProcs.push(p);
     });
     DB.p = newProcs;
     // Diagnóstico: NIGs duplicados en PROCEDIMIENTOS
@@ -2471,7 +2494,7 @@ function applySheetData(sheet, headers, rows) {
     } else {
       console.log(`[SJ Sync] NIGs en PROCEDIMIENTOS: ${Object.keys(nigCount).length} únicos, sin duplicados`);
     }
-    DB.p.forEach(p=>{if(p.negociado)p.negociado=normNeg(p.negociado);if(p.resultado)p.resultado=_normResultado(p.resultado);});
+    DB.p.forEach(p=>{if(p.negociado)p.negociado=normNeg(p.negociado);if(p.resultado)p.resultado=_normResultado(p.resultado);_sjHide(p,{_base:_sjCur('PROCEDIMIENTOS',p)});});
   } else if (sheet === 'EVENTOS') {
     // Group by NIG and attach to procs.
     // Se anota en cada evento su fila física real de Excel (ev._row) para poder
@@ -2484,7 +2507,8 @@ function applySheetData(sheet, headers, rows) {
       const e = toObj(eK, r);
       if (e.nig) {
         const ev = [e.organo,e.seccion,e.localidad,e.numProc,e.anio,e.clase,e.sent,e.fSent,e.firme,e.fFirm,e.costF,e.costC];
-        ev._row = i + 2; // fila 1 = cabecera; primera fila de datos = fila 2
+        const _evRaw = eK.map(k => e[k]);
+        _sjHide(ev, { _row: firstRow + 1 + i, _raw: _evRaw, _base: _evRaw.slice() }); // fila física real
         if (!evByNig[e.nig]) evByNig[e.nig] = [];
         evByNig[e.nig].push(ev);
       }
@@ -2509,7 +2533,14 @@ function applySheetData(sheet, headers, rows) {
     }
     if(Object.keys(evByNig).length>0){DB.p.forEach(p => { if (p.nig && evByNig[p.nig]) p.eventos = evByNig[p.nig]; });}
   } else if (sheet === 'TERCEROS') {
-    DB.t = rows.filter(r => r.some(v => v)).map(r => toObj(tK, r));
+    DB.t = [];
+    rows.forEach((r, i) => {
+      if (!r.some(v => v)) return;
+      const t = toObj(tK, r);
+      const _tRaw = tK.map(k => t[k]);
+      _sjHide(t, { _row: firstRow + 1 + i, _raw: _tRaw, _base: _tRaw.slice() });
+      DB.t.push(t);
+    });
   } else if (sheet === 'REGISTRO 2021-22') {
     DB.r = rows.filter(r => r.some(v => v)).map(r => toObj(rK, r));
     DB.r.forEach(r=>{if(r.resultado)r.resultado=_normResultado(r.resultado);});
@@ -2564,6 +2595,270 @@ function applySheetData(sheet, headers, rows) {
       return o;
     });
   }
+}
+
+// ============================================================================
+// GUARDADO POR IDENTIDAD DE REGISTRO Y CONTROL DE CONCURRENCIA (diciembre 2026)
+// ----------------------------------------------------------------------------
+// Cada registro leído de PROCEDIMIENTOS, EVENTOS y TERCEROS conserva, en
+// propiedades ocultas (no enumerables), la fila física de la que se leyó
+// (_row), su contenido tal como estaba en la hoja (_raw) y sus valores tras la
+// carga (_base). Al guardar se vuelve a leer la hoja y cada registro se
+// localiza por su contenido, nunca por su posición en memoria. Solo se
+// escriben las celdas que el usuario ha cambiado. Si otro usuario ha
+// modificado el mismo registro después de la última actualización, el cambio
+// no se escribe y se avisa. Las altas de procedimientos se insertan en la
+// fila 2 sin reescribir la hoja; las de eventos y terceros, tras la última
+// fila con datos leída en el momento de guardar. La columna NIG (y el DNI de
+// los terceros) se escribe siempre con formato de texto, para que Excel no la
+// convierta en número y pierda los últimos dígitos. Las hojas que todavía se
+// reescriben enteras solo se guardan si nadie las ha modificado desde la
+// última actualización. Tras guardar se comprueba lo escrito y se vuelve a
+// sincronizar, de modo que la pantalla muestra siempre lo que hay en la base.
+// ============================================================================
+const _SJ_KEYS = {
+  PROCEDIMIENTOS: ['nig','admin','calidad','estado','desc','negociado','letrado','resultado','cuantia','inicio','cierre','notas','finalizado','ref','cuantiaIndet','acceso','accesoEjec','perjP','perjI','perjC','recExt','personSJM'],
+  EVENTOS: ['nig','organo','seccion','localidad','numProc','anio','clase','sent','fSent','firme','fFirm','costF','costC'],
+  TERCEROS: ['nig','id','condicion','ap1','ap2','nombre','razon','dni','repLegal','abogado','procurador']
+};
+// Columnas que se guardan siempre como texto (índice 0 = columna A).
+const _SJ_TEXTCOLS = { PROCEDIMIENTOS: [0], EVENTOS: [0], TERCEROS: [0, 7] };
+// Hojas que se reescriben enteras: instantánea de su contenido en la última sincronización.
+const _sjSnap = {};
+// Altas y bajas pendientes de guardar.
+let _procNew = [];   // procedimientos nuevos, en orden de creación
+let _procDel = [];   // procedimientos leídos de la hoja y eliminados
+let _evDel = [];     // eventos leídos de la hoja y eliminados
+let _tercDel = [];   // terceros leídos de la hoja y eliminados
+
+function _sjHide(o, props) {
+  Object.keys(props).forEach(function (k) {
+    Object.defineProperty(o, k, { value: props[k], writable: true, configurable: true, enumerable: false });
+  });
+}
+// Normalización de una celda, idéntica a la que se aplica al cargar los datos.
+function _sjNormCell(k, v) {
+  if (v == null) return '';
+  if (k === 'nig' || k === 'id' || k === 'dni') return (typeof v === 'number') ? v.toFixed(0) : String(v).trim();
+  return String(v);
+}
+// Valores actuales de un registro en el orden de las columnas de su hoja.
+function _sjCur(sheet, o, nig) {
+  if (sheet === 'EVENTOS') {
+    const a = [nig == null ? '' : String(nig)];
+    for (let i = 0; i < 12; i++) a.push(o[i] == null ? '' : String(o[i]));
+    return a;
+  }
+  return _SJ_KEYS[sheet].map(function (k) { return o[k] == null ? '' : String(o[k]); });
+}
+function _sjEq(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+function _sjCol(j) {
+  let s = '', n = j + 1;
+  while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+  return s;
+}
+function _sjFirstRow(addr) {
+  const m = /!\$?[A-Z]+\$?(\d+)/.exec(addr || '');
+  return m ? parseInt(m[1], 10) : 1;
+}
+// Última columna del rango usado (índice 0 = A).
+function _sjLastColIdx(addr) {
+  const m = /:\$?([A-Z]+)\$?\d+$/.exec(addr || '');
+  if (!m) return 0;
+  let n = 0;
+  for (const ch of m[1]) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n - 1;
+}
+function _sjSnapOf(values) {
+  return JSON.stringify((values || []).slice(1).filter(function (r) { return r.some(function (v) { return v !== '' && v != null; }); }));
+}
+// Comparación tolerante entre lo escrito y lo que Excel devuelve al leer
+// (números y fechas que Excel convierte). En las columnas de texto, exacta.
+function _sjSame(w, r, strict) {
+  if (w === r) return true;
+  if (strict || w === '' || r === '') return false;
+  const ws = String(w).trim();
+  const nr = Number(r);
+  if (/^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(ws) && !isNaN(nr)) {
+    const nw = Number(ws);
+    return Math.abs(nw - nr) <= 1e-9 * Math.max(1, Math.abs(nw));
+  }
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ws);
+  if (m && !isNaN(nr)) {
+    const serial = Date.UTC(+m[1], +m[2] - 1, +m[3]) / 86400000 + 25569;
+    return Math.abs(serial - nr) < 1e-6;
+  }
+  return false;
+}
+// Lee una hoja tal como está ahora en la base.
+async function _sjReadSheet(sheet) {
+  const ws = `${window._workbookUrl}/worksheets('${encodeURIComponent(sheet)}')`;
+  const d = await graphGet(`${ws}/usedRange`);
+  const first = _sjFirstRow(d.address);
+  const vals = d.values || [];
+  const keys = _SJ_KEYS[sheet];
+  const rows = [];
+  let last = first;
+  for (let i = 1; i < vals.length; i++) {
+    const r = vals[i];
+    if (!r.some(function (v) { return v; })) continue;
+    last = first + i;
+    rows.push({ row: first + i, raw: keys.map(function (k, j) { return _sjNormCell(k, r[j]); }) });
+  }
+  return { ws: ws, rows: rows, first: first, last: last, lastColIdx: _sjLastColIdx(d.address) };
+}
+// Localiza en la hoja leída la fila de un registro: por contenido idéntico al
+// que tenía al cargarse (prefiriendo su fila original) y, en procedimientos,
+// por NIG si es único (para fundir cambios de distintos usuarios en campos distintos).
+function _sjLocate(fresh, used, o, byNig) {
+  const exact = fresh.rows.filter(function (r) { return !used.has(r.row) && _sjEq(r.raw, o._raw); });
+  if (exact.length) {
+    let pick = exact.find(function (r) { return r.row === o._row; });
+    if (!pick) pick = exact.reduce(function (a, b) { return Math.abs(a.row - o._row) <= Math.abs(b.row - o._row) ? a : b; });
+    return { r: pick, exact: true };
+  }
+  if (byNig && o._raw && o._raw[0]) {
+    const same = fresh.rows.filter(function (r) { return !used.has(r.row) && r.raw[0] === o._raw[0]; });
+    if (same.length === 1) return { r: same[0], exact: false };
+  }
+  return null;
+}
+// Escribe solo las celdas indicadas de una fila, agrupando las contiguas.
+async function _sjWriteCells(ws, tcols, row, cols, vals) {
+  let i = 0;
+  while (i < cols.length) {
+    let k = i;
+    while (k + 1 < cols.length && cols[k + 1] === cols[k] + 1) k++;
+    const grp = cols.slice(i, k + 1);
+    for (const j of grp) {
+      if (tcols.indexOf(j) >= 0) await graphPatch(`${ws}/range(address='${_sjCol(j)}${row}')`, { numberFormat: [['@']] });
+    }
+    await graphPatch(`${ws}/range(address='${_sjCol(grp[0])}${row}:${_sjCol(grp[grp.length - 1])}${row}')`,
+      { values: [grp.map(function (j) { return vals[j]; })] });
+    i = k + 1;
+  }
+}
+// Guarda los cambios de una hoja con identidad de registro.
+// ops = { patch:[{o,cur,label}], del:[{o,label,all,done}], add:[{cur,label}], insertTop, addDone }
+async function _sjSaveSheet(sheet, ops, report) {
+  const keys = _SJ_KEYS[sheet];
+  const lastCol = _sjCol(keys.length - 1);
+  const tcols = _SJ_TEXTCOLS[sheet] || [];
+  const fresh = await _sjReadSheet(sheet);
+  const ws = fresh.ws;
+  // Las filas se insertan o eliminan en toda la anchura usada de la hoja.
+  const wideCol = _sjCol(Math.max(keys.length - 1, fresh.lastColIdx));
+  const used = new Set();
+  const expected = [];
+  // 1. Localizar las ediciones.
+  const patches = [];
+  for (const it of ops.patch) {
+    const o = it.o;
+    const changed = [];
+    it.cur.forEach(function (v, j) { if (v !== o._base[j]) changed.push(j); });
+    if (!changed.length) continue;
+    const loc = _sjLocate(fresh, used, o, sheet === 'PROCEDIMIENTOS');
+    if (!loc) { report.conflicts.push(it.label + ': otro usuario lo ha modificado o eliminado'); continue; }
+    if (!loc.exact) {
+      const bad = changed.filter(function (j) { return loc.r.raw[j] !== o._raw[j] && loc.r.raw[j] !== it.cur[j]; });
+      if (bad.length) { report.conflicts.push(it.label + ': otro usuario ha cambiado ' + bad.map(function (j) { return keys[j]; }).join(', ')); continue; }
+    }
+    used.add(loc.r.row);
+    const exp = loc.r.raw.slice();
+    changed.forEach(function (j) { exp[j] = it.cur[j]; });
+    patches.push({ it: it, row: loc.r.row, changed: changed, exp: exp });
+    expected.push({ exp: exp, label: it.label });
+  }
+  // 2. Localizar las bajas (solo si el registro sigue exactamente como se cargó).
+  const delRows = [];
+  const delDone = [];
+  for (const it of ops.del) {
+    const loc = _sjLocate(fresh, used, it.o, false);
+    if (!loc) { report.conflicts.push(it.label + ': no se ha eliminado porque otro usuario lo ha modificado o ya no existe'); continue; }
+    used.add(loc.r.row); delRows.push(loc.r.row); delDone.push(it);
+    if (it.all) fresh.rows.forEach(function (r) { if (!used.has(r.row) && _sjEq(r.raw, it.o._raw)) { used.add(r.row); delRows.push(r.row); } });
+  }
+  // 3. Escribir las ediciones, celda a celda.
+  for (const p of patches) {
+    await _sjWriteCells(ws, tcols, p.row, p.changed, p.it.cur);
+    _sjHide(p.it.o, { _base: p.it.cur.slice(), _raw: p.exp, _row: p.row });
+  }
+  // 4. Eliminar filas, de abajo arriba.
+  delRows.sort(function (a, b) { return b - a; });
+  for (const r of delRows) await graphPost(`${ws}/range(address='A${r}:${wideCol}${r}')/delete`, { shift: 'Up' });
+  delDone.forEach(function (it) { if (it.done) it.done(); });
+  // 5. Altas.
+  if (ops.add.length) {
+    const n = ops.add.length;
+    let start;
+    let rowFmt = null;
+    if (ops.insertTop) {
+      start = fresh.first + 1;
+      try {
+        const rf = await graphGet(`${ws}/range(address='A${start}:${lastCol}${start}')`);
+        if (rf && rf.numberFormat && rf.numberFormat[0]) rowFmt = rf.numberFormat[0];
+      } catch (_) {}
+      await graphPost(`${ws}/range(address='A${start}:${wideCol}${start + n - 1}')/insert`, { shift: 'Down' });
+      await graphPost(`${ws}/range(address='A${start}:${wideCol}${start + n - 1}')/clear`, { applyTo: 'Formats' });
+    } else {
+      start = fresh.last + 1 - delRows.length;
+    }
+    const end = start + n - 1;
+    if (rowFmt) {
+      const f = keys.map(function (k, j) { return tcols.indexOf(j) >= 0 ? '@' : (rowFmt[j] || 'General'); });
+      await graphPatch(`${ws}/range(address='A${start}:${lastCol}${end}')`, { numberFormat: ops.add.map(function () { return f; }) });
+    } else {
+      for (const j of tcols) {
+        await graphPatch(`${ws}/range(address='${_sjCol(j)}${start}:${_sjCol(j)}${end}')`, { numberFormat: ops.add.map(function () { return ['@']; }) });
+      }
+    }
+    await graphPatch(`${ws}/range(address='A${start}:${lastCol}${end}')`, { values: ops.add.map(function (a) { return a.cur; }) });
+    ops.add.forEach(function (a) { expected.push({ exp: a.cur, label: a.label }); });
+    if (ops.addDone) ops.addDone();
+  }
+  // 6. Comprobar que lo escrito consta en la hoja.
+  if (expected.length) {
+    const after = await _sjReadSheet(sheet);
+    const taken = new Set();
+    for (const e of expected) {
+      const hit = after.rows.find(function (r) {
+        return !taken.has(r.row) && e.exp.every(function (v, j) { return _sjSame(v, r.raw[j], tcols.indexOf(j) >= 0); });
+      });
+      if (hit) taken.add(hit.row); else report.unverified.push(sheet + ' · ' + e.label);
+    }
+  }
+}
+// Reescritura completa de una hoja, solo si nadie la ha modificado desde la última sincronización.
+async function _sjGuardedWrite(sheet, headers, rows, report) {
+  let now = '[]';
+  try {
+    const d = await graphGet(`${window._workbookUrl}/worksheets('${encodeURIComponent(sheet)}')/usedRange`);
+    now = _sjSnapOf(d.values);
+  } catch (e) {
+    if (!/404|ItemNotFound/i.test(e && e.message)) throw e;
+  }
+  if (now !== (_sjSnap[sheet] || '[]')) {
+    report.conflicts.push('Hoja ' + sheet + ': otro usuario la ha modificado desde su última actualización; no se ha guardado');
+    return false;
+  }
+  await writeSheet(sheet, headers, rows);
+  return true;
+}
+function _sjProcLabel(p) {
+  let id = '';
+  try {
+    const ev = getMainEv(p);
+    if (ev) id = [ev.clase, ev.numProc ? ev.numProc + (ev.anio ? '/' + ev.anio : '') : ''].filter(Boolean).join(' ');
+  } catch (_) {}
+  return (id ? id + ' · ' : '') + String(p.desc || '(sin descripción)').slice(0, 70) + (p.nig ? ' · NIG ' + p.nig : '');
+}
+function _sjTercLabel(t) {
+  const n = t.razon || [t.nombre, t.ap1, t.ap2].filter(Boolean).join(' ') || t.dni || '(sin nombre)';
+  return 'Tercero ' + n + (t.nig ? ' · NIG ' + t.nig : '');
 }
 
 // Write changes back to SharePoint
@@ -2640,153 +2935,78 @@ async function saveToSharePoint() {
   }
 
   const dirtyNames = Object.keys(_dirty).filter(k=>_dirty[k]);
-  const needsFullRewrite = _procStructChanged || _tercDeleted || _evDeleted
-    || _dirty.COMUNICACIONES || _dirty.PAGOS || _dirty.EXTERNALIZADOS || _dirty.EXTERNALIZADOS_NOTIF;
-  console.log('[SJ Sync] Hojas modificadas:', dirtyNames.join(', '),
-    needsFullRewrite ? '(reescritura completa)' : '(parche por fila)');
+  const fullSheets = _dirty.COMUNICACIONES || _dirty.PAGOS || _dirty.EXTERNALIZADOS || _dirty.EXTERNALIZADOS_NOTIF;
+  console.log('[SJ Sync] Hojas modificadas:', dirtyNames.join(', '), '(guardado por identidad de registro)');
 
+  const report = { conflicts: [], unverified: [] };
+  let saveOk = false;
   updateSyncUI('saving');
   try {
-    if (needsFullRewrite) await _openWbSession();
-
-    if (_dirty.COMUNICACIONES) {
-      await writeSheet('COMUNICACIONES', ['NIG','Fecha','Concepto','Subconcepto','Importe comunicado','Importe reconocido','Fecha informe'],
-        DB.c.map(c => [c.nig||'',c.fecha||'',c.concepto||'',c.subconcepto||'',c.importe||'',c.importeRec||'',c.fechaInforme||'']));
-    }
-
-    if (_dirty.PAGOS) {
-      await writeSheet('PAGOS', ['NIG','Fecha','Concepto','Subconcepto','Ejercicio','Importe'],
-        DB.g.map(g => [g.nig||'',g.fecha||'',g.concepto||'',g.subconcepto||'',g.ejercicio||'',g.importe||'']));
-    }
+    if (fullSheets) await _openWbSession();
 
     if (_dirty.PROCEDIMIENTOS) {
-      const _procHeaders = ['NIG','Administración','En calidad de','Estado','Descripción','Negociado','Letrado','Resultado','Cuantía','Fecha inicio','Fecha cierre','Notas','Finalizado','Ref MyTao','Cuantía indet.','Acceso procedimiento','Acceso ejecución','Perjuicio principal','Perjuicio intereses','Perjuicio costas','Recuperado externalización','Personados SJM'];
-      const _procRow = p => [p.nig||'',p.admin||'',p.calidad||'',p.estado||'',p.desc||'',p.negociado||'',p.letrado||'',p.resultado||'',p.cuantia||'',p.inicio||'',p.cierre||'',p.notas||'',p.finalizado||'',p.ref||'',p.cuantiaIndet||'',p.acceso||'',p.accesoEjec||'',p.perjP||'',p.perjI||'',p.perjC||'',p.recExt||'',p.personSJM||''];
-      if (!_procStructChanged && _dirtyProcRows.size > 0) {
-        const wsPath = `${window._workbookUrl}/worksheets('PROCEDIMIENTOS')`;
-        console.log(`[SJ Sync] PROCEDIMIENTOS: parche por fila (${_dirtyProcRows.size} filas)`);
-        for (const idx of _dirtyProcRows) {
-          const row = idx + 2;
-          await graphPatch(`${wsPath}/range(address='A${row}:V${row}')`, { values: [_procRow(DB.p[idx])] });
-        }
-      } else {
-        await writeSheet('PROCEDIMIENTOS', _procHeaders, DB.p.map(_procRow));
-      }
+      await _sjSaveSheet('PROCEDIMIENTOS', {
+        patch: [..._dirtyProcRows].filter(p => p && p._raw && DB.p.indexOf(p) >= 0 && _procNew.indexOf(p) < 0)
+          .map(p => ({ o: p, cur: _sjCur('PROCEDIMIENTOS', p), label: _sjProcLabel(p) })),
+        del: _procDel.filter(p => p && p._raw)
+          .map(p => ({ o: p, label: _sjProcLabel(p), done: () => { _procDel = _procDel.filter(x => x !== p); } })),
+        add: _procNew.slice().reverse().map(p => ({ cur: _sjCur('PROCEDIMIENTOS', p), label: _sjProcLabel(p) })),
+        insertTop: true,
+        addDone: () => { _procNew = []; }
+      }, report);
     }
 
     if (_dirty.EVENTOS) {
-      const _evHeaders = ['NIG','Órgano Judicial','Plaza/Nº/Secc','Localidad','Nº Proc.','Año','Clase','Sentencia','Fecha Sent.','Firme','Fecha Firmeza','Costas favor','Costas contra'];
-      const _evRow = (nig, ev) => [nig, ev[0]||'', ev[1]||'', ev[2]||'', ev[3]||'', ev[4]||'', ev[5]||'', ev[6]||'', ev[7]||'', ev[8]||'', ev[9]||'', ev[10]||'', ev[11]||''];
-      if (_evDeleted) {
-        // Reescritura completa: un borrado desplaza las filas, así que se reconstruye
-        // la hoja entera y se re-anota la fila real (ev._row) de cada evento conservado.
-        console.log('[SJ Sync] EVENTOS: reescritura completa (hubo borrado)');
-        const evRows = [];
-        const orderedEvs = [];
-        const writtenNigs = new Set();
-        DB.p.forEach(p => {
-          if (!p.nig || writtenNigs.has(p.nig)) return;
-          if (p.eventos && Array.isArray(p.eventos)) {
-            writtenNigs.add(p.nig);
-            p.eventos.forEach(ev => { if (Array.isArray(ev)) { evRows.push(_evRow(p.nig, ev)); orderedEvs.push(ev); } });
-          }
-        });
-        await writeSheet('EVENTOS', _evHeaders, evRows);
-        // Re-anotar filas reales conforme al nuevo trazado y actualizar la altura efectiva.
-        orderedEvs.forEach((ev, k) => { ev._row = k + 2; });
-        _evDataRowCount = evRows.length;
-      } else {
-        const wsPath = `${window._workbookUrl}/worksheets('${encodeURIComponent('EVENTOS')}')`;
-        // Parche por identidad de fila: cada evento existente se escribe en su fila
-        // física real (ev._row), anotada en la última sincronización. Los eventos sin
-        // ._row son altas nuevas y se tratan más abajo en el bloque de "append".
-        if (_dirtyEvProcs.size > 0) {
-          let _patched = 0;
-          for (const pidx of _dirtyEvProcs) {
-            const p = DB.p[pidx];
-            if (!p || !p.nig || !p.eventos) continue;
-            for (const ev of p.eventos) {
-              if (!Array.isArray(ev)) continue;
-              if (typeof ev._row !== 'number' || ev._row < 2) continue; // alta nueva → se gestiona en el append
-              await graphPatch(`${wsPath}/range(address='A${ev._row}:M${ev._row}')`, { values: [_evRow(p.nig, ev)] });
-              _patched++;
-            }
-          }
-          console.log(`[SJ Sync] EVENTOS: parche por fila real (${_patched} evento(s) en ${_dirtyEvProcs.size} proc(s))`);
-        }
-        // Alta de eventos nuevos: se añaden tras la última fila realmente poblada
-        // (altura efectiva registrada al leer), nunca en una fila calculada por conteo.
-        if (_evAppend.length > 0) {
-          const startRow = _evDataRowCount + 2;
-          const newRows = _evAppend.map(a => _evRow(a.nig, a.ev));
-          const endRow = startRow + newRows.length - 1;
-          console.log(`[SJ Sync] EVENTOS: append ${newRows.length} nuevo(s) en filas ${startRow}-${endRow}`);
-          // Forzar formato texto en columna NIG (A) para evitar truncamiento numérico
-          const evFmtRows = newRows.map(() => ['@']);
-          await graphPatch(`${wsPath}/range(address='A${startRow}:A${endRow}')`, { numberFormat: evFmtRows });
-          await graphPatch(`${wsPath}/range(address='A${startRow}:M${endRow}')`, { values: newRows });
-          // Anotar la fila real en cada evento recién añadido y subir la altura efectiva,
-          // para que una edición posterior en la misma sesión apunte a su fila correcta.
-          _evAppend.forEach((a, k) => { if (a.ev) a.ev._row = startRow + k; });
-          _evDataRowCount += newRows.length;
+      const evPatch = [];
+      for (const p of _dirtyEvProcs) {
+        if (!p || DB.p.indexOf(p) < 0 || !Array.isArray(p.eventos)) continue;
+        for (const ev of p.eventos) {
+          if (!Array.isArray(ev) || !ev._raw) continue; // alta nueva: va por _evAppend
+          evPatch.push({ o: ev, cur: _sjCur('EVENTOS', ev, p.nig), label: _sjProcLabel(p) + ' (instancia)' });
         }
       }
+      await _sjSaveSheet('EVENTOS', {
+        patch: evPatch,
+        del: _evDel.filter(e => e && e.ev && e.ev._raw)
+          .map(e => ({ o: e.ev, all: true, label: 'Instancia ' + [e.ev[5], e.ev[3] ? e.ev[3] + (e.ev[4] ? '/' + e.ev[4] : '') : ''].filter(Boolean).join(' ') + ' · NIG ' + (e.ev._raw[0] || ''), done: () => { _evDel = _evDel.filter(x => x !== e); } })),
+        add: _evAppend.map(a => ({ cur: _sjCur('EVENTOS', a.ev, a.nig), label: 'Nueva instancia · NIG ' + (a.nig || '') })),
+        insertTop: false,
+        addDone: () => { _evAppend = []; }
+      }, report);
     }
 
     if (_dirty.TERCEROS) {
-      const _tercHeaders = ['NIG','ID','Condición','Apellido 1','Apellido 2','Nombre','Razón Social','DNI/CIF','Rep. Legal','Abogado','Procurador'];
-      const _tercRow = t => [t.nig||'',t.id||'',t.condicion||'',t.ap1||'',t.ap2||'',t.nombre||'',t.razon||'',t.dni||'',t.repLegal||'',t.abogado||'',t.procurador||''];
-      if (_tercDeleted) {
-        console.log('[SJ Sync] TERCEROS: reescritura completa (hubo borrado)');
-        await writeSheet('TERCEROS', _tercHeaders, DB.t.map(_tercRow));
-      } else {
-        const wsPath = `${window._workbookUrl}/worksheets('TERCEROS')`;
-        // Identify appended indices to skip in row-level patch
-        const appendedIndices = new Set();
-        _tercAppend.forEach(t => { const i = DB.t.indexOf(t); if (i >= 0) appendedIndices.add(i); });
-        // Patch edited EXISTING rows (skip appended — handled below)
-        const editOnly = [..._dirtyTercRows].filter(i => !appendedIndices.has(i));
-        if (editOnly.length > 0) {
-          console.log(`[SJ Sync] TERCEROS: parche ${editOnly.length} fila(s) existente(s)`);
-          for (const idx of editOnly) {
-            const row = idx + 2;
-            await graphPatch(`${wsPath}/range(address='A${row}:K${row}')`, { values: [_tercRow(DB.t[idx])] });
-          }
-        }
-        // Append new terceros at end of sheet
-        if (_tercAppend.length > 0) {
-          const existingDataRows = DB.t.length - _tercAppend.length;
-          const startRow = existingDataRows + 2;
-          const newRows = _tercAppend.map(t => {
-            const idx = DB.t.indexOf(t);
-            return _tercRow(idx >= 0 ? DB.t[idx] : t);
-          });
-          const endRow = startRow + newRows.length - 1;
-          console.log(`[SJ Sync] TERCEROS: append ${newRows.length} nuevo(s) en filas ${startRow}-${endRow}`);
-          // Forzar formato texto en columna NIG (A) para evitar truncamiento numérico
-          const fmtRows = newRows.map(() => ['@']);
-          await graphPatch(`${wsPath}/range(address='A${startRow}:A${endRow}')`, { numberFormat: fmtRows });
-          await graphPatch(`${wsPath}/range(address='A${startRow}:K${endRow}')`, { values: newRows });
-        }
-      }
+      await _sjSaveSheet('TERCEROS', {
+        patch: [..._dirtyTercRows].filter(t => t && t._raw && DB.t.indexOf(t) >= 0 && _tercAppend.indexOf(t) < 0)
+          .map(t => ({ o: t, cur: _sjCur('TERCEROS', t), label: _sjTercLabel(t) })),
+        del: _tercDel.filter(t => t && t._raw)
+          .map(t => ({ o: t, label: _sjTercLabel(t), done: () => { _tercDel = _tercDel.filter(x => x !== t); } })),
+        add: _tercAppend.map(t => ({ cur: _sjCur('TERCEROS', t), label: _sjTercLabel(t) })),
+        insertTop: false,
+        addDone: () => { _tercAppend = []; }
+      }, report);
+    }
+
+    if (_dirty.COMUNICACIONES) {
+      await _sjGuardedWrite('COMUNICACIONES', ['NIG','Fecha','Concepto','Subconcepto','Importe comunicado','Importe reconocido','Fecha informe'],
+        DB.c.map(c => [c.nig||'',c.fecha||'',c.concepto||'',c.subconcepto||'',c.importe||'',c.importeRec||'',c.fechaInforme||'']), report);
+    }
+
+    if (_dirty.PAGOS) {
+      await _sjGuardedWrite('PAGOS', ['NIG','Fecha','Concepto','Subconcepto','Ejercicio','Importe'],
+        DB.g.map(g => [g.nig||'',g.fecha||'',g.concepto||'',g.subconcepto||'',g.ejercicio||'',g.importe||'']), report);
     }
 
     if (_dirty.EXTERNALIZADOS && DB.x && DB.x.length > 0) {
-      await writeSheet('EXTERNALIZADOS', ['NIG','Descripción / Asunto'],
-        DB.x.map(x => [x.nig||'', x.desc||'']));
+      await _sjGuardedWrite('EXTERNALIZADOS', ['NIG','Descripción / Asunto'],
+        DB.x.map(x => [x.nig||'', x.desc||'']), report);
     }
 
     if (_dirty.EXTERNALIZADOS_NOTIF && DB.xn && DB.xn.length > 0) {
-      await writeSheet('EXTERNALIZADOS_NOTIF', ['NIG','Fecha Notif. LexNET','Actuación','Fecha Actuación','Fecha Traslado','Nº Encargo MyTao','Observaciones'],
-        DB.xn.map(n => [n.nig||'', n.fechaLex||'', n.actuacion||'', n.fechaAct||'', n.fechaTras||'', n.mytao||'', n.obs||'']));
+      await _sjGuardedWrite('EXTERNALIZADOS_NOTIF', ['NIG','Fecha Notif. LexNET','Actuación','Fecha Actuación','Fecha Traslado','Nº Encargo MyTao','Observaciones'],
+        DB.xn.map(n => [n.nig||'', n.fechaLex||'', n.actuacion||'', n.fechaAct||'', n.fechaTras||'', n.mytao||'', n.obs||'']), report);
     }
-
-    _clearDirty();
-    lastSync = new Date();
-    updateSyncUI('saved');
-    const _saveMode = needsFullRewrite ? 'REESCRITURA COMPLETA' : 'PARCHE POR FILA';
-    console.log(`[SJ Sync] Guardado OK (${_saveMode}) — hojas: ${dirtyNames.join(', ')}`);
-    setTimeout(() => { updateSyncUI('online'); }, 2000);
+    saveOk = true;
   } catch (e) {
     console.error('Save failed:', e);
     updateSyncUI('error');
@@ -2794,10 +3014,31 @@ async function saveToSharePoint() {
     if (/401|403/.test(msg)) {
       alert('Error al guardar: ' + msg + '\n\nLa sesión con Microsoft 365 ha caducado o se ha revocado.\nPulse en la barra superior para volver a iniciar sesión y reintente el guardado.');
     } else {
-      alert('Error al guardar: ' + msg);
+      alert('Error al guardar: ' + msg + '\n\nPulse «↓ Actualizar» antes de repetir el guardado: parte de los cambios puede haberse guardado ya.');
     }
   } finally {
     await _closeWbSession();
+  }
+  if (!saveOk) return;
+
+  _clearDirty();
+  lastSync = new Date();
+  updateSyncUI('saved');
+  console.log(`[SJ Sync] Guardado OK (por identidad de registro) — hojas: ${dirtyNames.join(', ')}; conflictos: ${report.conflicts.length}; sin comprobar: ${report.unverified.length}`);
+  // Volver a leer la base para mostrar exactamente lo que ha quedado guardado
+  // (incluidos los cambios que otros usuarios hayan hecho entretanto).
+  await syncFromSharePoint();
+  if (report.conflicts.length || report.unverified.length) {
+    let m = 'GUARDADO CON INCIDENCIAS\n\n';
+    if (report.conflicts.length) {
+      m += 'Estos cambios NO se han guardado porque otro usuario modificó los mismos datos después de su última actualización. La pantalla ya muestra los datos actuales; repita los cambios si siguen siendo necesarios:\n\n'
+        + report.conflicts.map(c => '  • ' + c).join('\n') + '\n\n';
+    }
+    if (report.unverified.length) {
+      m += 'Estos cambios se han enviado, pero al releer la base no se ha podido comprobar que consten tal cual; revíselos:\n\n'
+        + report.unverified.map(c => '  • ' + c).join('\n');
+    }
+    alert(m);
   }
 }
 
@@ -2840,6 +3081,19 @@ async function writeSheet(sheetName, headers, rows) {
     const used = await graphGet(`${wsPath}/usedRange/lastRow`);
     if (used && used.rowIndex != null) oldLastRow = used.rowIndex + 1;
   } catch(_){}
+
+  // 1 bis. La columna A (NIG) se formatea como texto antes de escribir, para que
+  // Excel no convierta el NIG en número y pierda los últimos dígitos.
+  for (let r = 2; r <= totalRows; r += CHUNK) {
+    const end = Math.min(r + CHUNK - 1, totalRows);
+    const fmt = [];
+    for (let k = r; k <= end; k++) fmt.push(['@']);
+    try {
+      await graphPatch(`${wsPath}/range(address='A${r}:A${end}')`, { numberFormat: fmt });
+    } catch(e) {
+      throw new Error(`Hoja '${sheetName}' (formato texto de NIG A${r}:A${end}): ${e.message}`);
+    }
+  }
 
   // 2. Write data in chunks (overwrites rows 1..totalRows)
   for (let r = 0; r < totalRows; r += CHUNK) {
